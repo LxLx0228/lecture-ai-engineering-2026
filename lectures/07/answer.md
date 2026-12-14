@@ -2,78 +2,105 @@
 
 ## 演習
 
-<!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
+講座用の Student ロールで us-east-1 にデプロイした。CloudFront の画面と設定ファイルの取得はどちらも HTTP 200。ログインは Cognito の SRP 認証を使い、取得した ID トークンで画面と同じ API を呼んだ。
 
-- STEP 3 の plan の最後の行：
-- STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
+- STEP 3　`Plan: 36 to add, 0 to change, 0 to destroy.`
+- STEP 4　`Apply complete! Resources: 36 added, 0 changed, 0 destroyed.`
+- cloudfront_distribution_id　`EWOF2NSC9LNQ1`
+- STEP 5　ログイン前の curl は `HTTP/2 401`、ログイン後の POST は HTTP 200。
 
-```text
-
-```
-
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
-- STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
+### Lambda の作成計画
 
 ```text
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "brxEawySDbKyPxuBaYHMWxOTTst568fAsfmeVyulcu0="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- 気づき・疑問：
+### 最初のリクエストの CloudWatch Logs（2026年12月14日、日本時間）
+
+```text
+16:30:54 Using model: us.amazon.nova-lite-v1:0
+16:30:55 Bedrock response: {"output": {"message": {"content": [{"text": "AWS Lambdaは、サーバーレスコンピューティングサービスで、コードを実行する際にサーバーを管理する必要がないことを特徴としています。"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 16, "outputTokens": 33, "totalTokens": 49, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+16:30:55 REPORT RequestId: 091e9da8-8d17-4e97-8756-b2e16a55cee4	Duration: 2473.31 ms	Billed Duration: 2799 ms	Memory Size: 128 MB	Max Memory Used: 90 MB	Init Duration: 325.21 ms
+```
 
 ## 宿題
 
-<!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
+基礎と実装まで。質問は「AWS Lambda の役割を日本語で一文で教えてください。」に固定し、毎回、会話履歴を空にした。
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
-- 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+### 基礎
 
-### 実装 の記録
+画面の URL を知っていればログイン画面を開ける。配信元の S3 はパブリックアクセスを遮断し、CloudFront が OAC 経由で読む。Cognito は管理者によるユーザー作成だけを許可しており、招待した1人だけがログインできる。
 
-<!-- 実装まで進んだら書きます。 -->
+Terraform の state で配信先の aws_cloudfront_distribution.website、認証用の aws_cognito_user_pool.chatbot、API の aws_api_gateway_method.chat_post を確認した。認証なしで通る OPTIONS はブラウザの事前確認用。POST は API Gateway がトークンを確認し、通ったときだけ aws_lambda_function.chat から Bedrock を呼ぶ。認証前の401に対応する実行記録が CloudWatch Logs に増えなかったのも、この順序なら説明できる。
 
-- 変更したところと理由：
-- plan の差分（最後の行と、変わるリソース）：
-- 変更の前後の結果（同じ質問での違い）：
-- 戻し方と、戻した結果：
+初回は16時30分54秒に Nova Lite を呼び、入力16、出力33トークン。Lambda の実行時間は2473.31 ms。月に100人が1日10回、20日間、同じ長さの質問をすると仮定した。[米国東部の料金表](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/us-east-1/index.json)で Nova Lite の通常推論は1,000トークン当たり入力0.00006ドル、出力0.00024ドルだった。
 
-### 発展1 の記録
+月の推論費は 20,000 × (16 × 0.00006 + 33 × 0.00024) ÷ 1,000 = **0.1776ドル**。このうち0.1584ドルが出力分になる。履歴を付けた長い会話や、配信・認証・ログ等の料金はこの試算の範囲外。
 
-<!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
+### 実装
 
-- 接続先と、使ったモデル：
-- API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
-- 動作の結果（Lambda のログなど）：
-- 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+変えたのは model_id だけ。Terraform の変数を一度だけ上書きして Nova Micro に替えた。plan は `Plan: 0 to add, 1 to change, 0 to destroy.` で、aws_lambda_function.chat の環境変数 MODEL_ID がその場で更新された。
 
-### 発展2 の記録
+| 日本時間 | モデル | 入力 / 出力トークン | Lambda実行時間 | 回答の要点 |
+| --- | --- | --- | --- | --- |
+| 16:30:54 | Nova Lite | 16 / 33 | 2473.31 ms | サーバー管理の手間を省ける |
+| 16:32:01 | Nova Micro | 16 / 47 | 2593.14 ms | イベント駆動、開発負荷の軽減、自動スケーリング |
+| 16:33:08 | Nova Lite に復元 | 16 / 30 | 2499.34 ms | イベントに応答してコードを実行する |
 
-<!-- 発展2 まで進んだら書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
+上書きを外すと、同じ1件だけが更新対象になった。適用後にもう一度質問し、HTTP 200 とログの `Using model: us.amazon.nova-lite-v1:0` を確認した。
 
-- 2-1 判断の基準（Green を出す前に決めたもの）：
-- 2-1 Green の変更：
-- 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
-- 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
-- 2-1 切り替えたか、切り戻したか、その理由：
-- 2-1 切り戻しにかかった時間：
-- 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
-- 2-2 使った AI と、指示（貼り付け）：
-- 2-2 ① デプロイの報告と、自分の判断：
-- 2-2 ② カナリアの状況の報告と、自分の判断：
-- 2-2 ③ 切り替えの報告と、自分の判断：
-- 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+Micro の回答には「自動スケーリング」が加わった。復元後の Lite も初回と表現が違う。今回の3回はすべて初期化が発生しており、回答の長さも違うので、この計測だけでモデルの速度に順位は付けられない。
+
+### 検証方法とAIの利用範囲
+
+コマンドの実行、認証付きリクエストの作成、ログの集計と記録に Codex を使った。実測の根拠は Terraform の差分、HTTP ステータス、CloudWatch のモデル名・usage・REPORT。ブラウザ上での手入力による確認は行っていない。認証、招待制、S3の公開制限、Lambdaの初期設定は、AWSに接続せず再検査できるよう Terraform のテストにも残した。
 
 ## 片付け
 
-<!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
-     期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
-
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
-- state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+提出後、12月14日中に今回作成したリソースと state 用バケットを削除する予定。
