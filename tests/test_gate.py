@@ -26,6 +26,11 @@ def fake_model(answer: str) -> FunctionModel:
     return FunctionModel(respond)
 
 
+def test_agent_instructions_specify_the_citation_format():
+    # 出典形式を判定する前提がプロンプトから消えたら、API 呼び出し前に止める。
+    assert "第N回・PDF p.N" in agent_module.INSTRUCTIONS
+
+
 def test_citation_rule():
     searched, pages = ["search_materials"], {(2, 52)}
     assert gate.check_answer("元の重みは固定します（第2回・PDF p.52）", searched, [], 2, pages)["citation"]
@@ -33,6 +38,21 @@ def test_citation_rule():
     checks = gate.check_answer("元の重みは固定します。", searched, [], 2, pages)
     assert not checks["citation"] and not checks["expected_lecture"]
     assert not gate.check_answer("（第3回・PDF p.12）", searched, [], 2, pages)["expected_lecture"]
+
+
+def test_every_cited_page_must_belong_to_the_right_lecture():
+    answer = "第2回・PDF p.51, p.52 と第3回 PDF p.12"
+    pages = {(2, 51), (2, 52), (3, 12)}
+    assert gate.check_answer(answer, ["search_materials"], [], 2, pages)["cited_pages_retrieved"]
+    wrong_lecture = {(2, 51), (3, 52), (3, 12)}
+    assert not gate.check_answer(answer, ["search_materials"], [], 2, wrong_lecture)["cited_pages_retrieved"]
+
+
+def test_case_fails_when_only_the_second_citation_is_wrong(monkeypatch):
+    monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
+    result = gate.run_case(agent_module.agent, CASE, fake_model("固定します（第2回・PDF p.52、p.99）"))
+    assert not result["passed"]
+    assert [name for name, ok in result["checks"].items() if not ok] == ["cited_pages_retrieved"]
 
 
 def test_case_passes_with_citation(monkeypatch):
