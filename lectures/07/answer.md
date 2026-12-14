@@ -71,7 +71,7 @@
 
 ## 宿題
 
-基礎と実装まで。質問は「AWS Lambda の役割を日本語で一文で教えてください。」に固定し、毎回、会話履歴を空にした。
+発展1まで。モデル間で比較する質問は「AWS Lambda の役割を日本語で一文で教えてください。」に固定し、初回は会話履歴を空にした。
 
 ### 基礎
 
@@ -97,11 +97,32 @@ Terraform の state で配信先の aws_cloudfront_distribution.website、認証
 
 Micro の回答には「自動スケーリング」が加わった。復元後の Lite も初回と表現が違う。今回の3回はすべて初期化が発生しており、回答の長さも違うので、この計測だけでモデルの速度に順位は付けられない。
 
+### 発展1　Gemini に切り替えて会話の続きを試す
+
+実装までの環境は一度片付けたので、同じ構成を作り直した。ログイン前の POST は 401、Cognito で認証すると 200。Nova Lite は「イベントに応じてコードを実行する」と答えた。続けて手元から Gemini に同じ質問を1件送ると HTTP 200、合計41トークンだった。
+
+一度つまずいたのは、履歴を付けて手元から試そうとしたときだ。Student ロールで Secrets Manager の `GetSecretValue` を呼ぶと `AccessDeniedException` が返った。この時点ではまだ Gemini に届いていない。キーそのものは先のリクエストで使えたので、再発行はせず、実際に API を呼ぶ Lambda の実行ロールに、このシークレット1件の読み取りだけを許可した。キーは AWS CLI で登録し、Terraform と Lambda の環境変数には ARN だけを渡した。
+
+Bedrock の呼び出しを外し、`gemini-3.5-flash-lite:generateContent` に HTTPS で POST した。認証には `x-goog-api-key` を使う。画面に返す履歴は従来の `user / assistant` のままにし、送信時だけ `assistant` を `model` に置き換えて `contents[].parts[].text` に本文を入れた。回答は `candidates[0].content.parts` の本文、使用量は `usageMetadata` から読んだ。
+
+切り替え時の plan は `1 to add, 1 to change, 1 to destroy`。読み取り権限の追加、Lambda のコードと環境変数の更新、Bedrock 用のポリシーの削除だった。
+
+| 日本時間 | 質問 | HTTP | 入力 / 出力トークン | Lambda実行時間 |
+| --- | --- | --- | --- | --- |
+| 16:47:03 | AWS Lambda の役割を日本語で一文で教えてください。 | 200 | 14 / 27 | 2791.19 ms |
+| 16:47:10 | どんな時に起動するか一例だけ挙げて。 | 200 | 53 / 43 | 603.40 ms |
+
+最初の回答は「サーバーの管理やプロビジョニングを行うことなく、コードを実行できる」という説明だった。次はあえて Lambda という単語を入れずに聞いた。S3 に画像をアップロードしたときにサムネイルを作る例が返り、返却された履歴も `user → assistant → user → assistant` の順だった。質問自体は短くなったのに、履歴を含めると入力が14から53トークンに増えた。月額を見積もるなら、初回の質問だけでなく何往復するかも条件に入れたい。
+
+確認後、変更した `index.py` と `lambda.tf` を元に戻し、モデル名の上書きも外した。再度の plan は追加1・更新1・削除1で、今度は Secrets Manager の読み取り権限が外れて Bedrock 用のポリシーが戻った。適用後に同じ質問で HTTP 200、16:48:08 のログで `Using model: us.amazon.nova-lite-v1:0` を確認した。
+
 ### 検証方法とAIの利用範囲
 
-コマンドの実行、認証付きリクエストの作成、ログの集計と記録に Codex を使った。実測の根拠は Terraform の差分、HTTP ステータス、CloudWatch のモデル名・usage・REPORT。ブラウザ上での手入力による確認は行っていない。認証、招待制、S3の公開制限、Lambdaの初期設定は、AWSに接続せず再検査できるよう Terraform のテストにも残した。
+Gemini への接続部分と IAM ポリシーの変更、コマンドの実行、認証付きリクエストの作成、ログの集計と記録に Codex を使った。実測の根拠は Terraform の差分、HTTP ステータス、CloudWatch のモデル名・usage・REPORT。ブラウザ上での手入力による確認は行っていない。認証、招待制、S3の公開制限、Lambdaの初期設定は、AWSに接続せず再検査できるよう Terraform のテストにも残した。
 
 ## 片付け
+
+### 基礎・実装の環境
 
 12月14日、提出後に片付け済み。モデルを戻した時点の plan は差分なし。続けて `terraform plan -destroy` で削除対象が作成時と同じ36件であることを確かめ、その計画を apply した。
 
@@ -112,3 +133,7 @@ Apply complete! Resources: 0 added, 0 changed, 36 destroyed.
 ```
 
 state が空になった後も、保存先の S3 には過去のバージョンが16件、削除マーカーが9件残った。Mac の Bash では削除スクリプト内のクエリが波括弧の位置で分割されたため、`bash +B` で展開を止めて再実行した。最後に AWS CLI で S3、CloudFront、Cognito、API Gateway、Lambda と該当のロググループが残っていないことを確認した。
+
+### 発展1で作り直した環境
+
+12月14日の再提出後に削除予定。Terraform の管理外にあるシークレットと state 保存用バケットも削除する。
