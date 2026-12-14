@@ -136,4 +136,6 @@ state が空になった後も、保存先の S3 には過去のバージョン�
 
 ### 発展1で作り直した環境
 
-12月14日の再提出後に削除予定。Terraform の管理外にあるシークレットと state 保存用バケットも削除する。
+12月14日、再提出後に片付けた。Nova Lite に戻した後の plan は差分なし。削除計画の36件が作成時の一覧と一致したので適用した（`Apply complete! Resources: 0 added, 0 changed, 36 destroyed.`）。
+
+Terraform の管理外に置いた Gemini 用のシークレットは別途削除し、`DescribeSecret` が `ResourceNotFoundException` を返すことを確認した。最後に `terraform state list` が空であることを確かめ、state とロックファイルの履歴だけが残った S3 バケットを削除した。
