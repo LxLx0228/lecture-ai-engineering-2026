@@ -103,4 +103,12 @@ Micro の回答には「自動スケーリング」が加わった。復元後�
 
 ## 片付け
 
-提出後、12月14日中に今回作成したリソースと state 用バケットを削除する予定。
+12月14日、提出後に片付け済み。モデルを戻した時点の plan は差分なし。続けて `terraform plan -destroy` で削除対象が作成時と同じ36件であることを確かめ、その計画を apply した。
+
+```text
+Plan: 0 to add, 0 to change, 36 to destroy.
+Apply complete! Resources: 0 added, 0 changed, 36 destroyed.
+バケット simplechat-tfstate-<ACCOUNT_ID>-us-east-1 を削除しました。
+```
+
+state が空になった後も、保存先の S3 には過去のバージョンが16件、削除マーカーが9件残った。Mac の Bash では削除スクリプト内のクエリが波括弧の位置で分割されたため、`bash +B` で展開を止めて再実行した。最後に AWS CLI で S3、CloudFront、Cognito、API Gateway、Lambda と該当のロググループが残っていないことを確認した。
